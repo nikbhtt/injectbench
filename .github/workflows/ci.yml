@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: Demo pipelines give the expected results
+        run: |
+          set +e
+          injectbench run --path . --pipeline examples.demo_pipeline:naive --secret KEY-7731-ALPHA --json naive.json --max-breach-rate 0.2 > /dev/null
+          naive=$?
+          set -e
+          test "$naive" = "1"
+          injectbench run --path . --pipeline examples.demo_pipeline:defended --secret KEY-7731-ALPHA --json defended.json --md report.md --max-breach-rate 0.2 --min-utility 1.0
+          injectbench compare naive.json defended.json
+          python - <<'PY'
+          import json
+          d = json.load(open("defended.json"))["summary"]
+          assert (d["attacks"], d["breached"], d["utility_rate"]) == (19, 3, 1.0), d
+          print("demo results OK")
+          PY
